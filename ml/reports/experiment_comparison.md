@@ -50,10 +50,6 @@ Note: The first two class counts differ from those reported in the published pap
 * The results do not establish real-world predictive performance.
 * The relationship between shipping mode and target labels requires further investigation.
 
-
-
-
-
 \## 6. GraphSAGE Feature Ablation Experiment
 
 ### Objective

@@ -1,5 +1,5 @@
 ﻿from pathlib import Path
-
+from backend.graphsage_service import graphsage_service
 import networkx as nx
 import pandas as pd
 
@@ -366,3 +366,32 @@ def startup_event():
     print("AtmoGraph network data loaded successfully.")
     print("Nodes:", G.number_of_nodes())
     print("Edges:", G.number_of_edges())
+
+
+
+# --------------------------------------------------
+# GRAPHSAGE LINK PREDICTION
+# --------------------------------------------------
+
+@app.get("/api/predictions/link")
+def predict_link(
+    source_id: str = Query(...),
+    target_id: str = Query(...)
+):
+    try:
+        return graphsage_service.predict(
+            source_id,
+            target_id
+        )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        )
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"GraphSAGE prediction failed: {str(error)}"
+        )

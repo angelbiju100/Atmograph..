@@ -5,6 +5,7 @@ import {
   getNodeDetails,
   simulateDisruption,
   getNodeNeighbors,
+  predictLink
 } from "../services/networkApi";
 
 function NodeInvestigation() {
@@ -13,6 +14,9 @@ function NodeInvestigation() {
   const [nodeDetails, setNodeDetails] = useState(null);
   const [simulation, setSimulation] = useState(null);
   const [neighbors, setNeighbors] = useState(null);
+  const [targetNode, setTargetNode] = useState("");
+  const [linkPrediction, setLinkPrediction] = useState(null);
+  const [predicting, setPredicting] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [investigating, setInvestigating] = useState(false);
@@ -83,7 +87,32 @@ const investigateNode = async () => {
     }
   };
 
-  const formatNumber = (value, digits = 4) => {
+
+  const runLinkPrediction = async () => {
+    if (!selectedNode || !targetNode) return;
+
+    try {
+      setPredicting(true);
+      setError("");
+      setLinkPrediction(null);
+
+      const result = await predictLink(
+        selectedNode,
+        targetNode
+      );
+
+      setLinkPrediction(result);
+    } catch (err) {
+      setError(
+        err.response?.data?.detail ||
+        "Unable to generate GraphSAGE prediction."
+      );
+    } finally {
+      setPredicting(false);
+    }
+  };
+  
+const formatNumber = (value, digits = 4) => {
     if (value === null || value === undefined) return "N/A";
 
     return typeof value === "number"
@@ -144,6 +173,78 @@ const investigateNode = async () => {
           </div>
 
           {error && <p role="alert">{error}</p>}
+	
+          <div className="simulation-results">
+            <h3>GraphSAGE Link Prediction</h3>
+
+            <p>
+              Estimate the model score for a directed connection
+              between two network nodes.
+            </p>
+
+            <div className="risk-table-controls">
+              <select
+                value={selectedNode}
+                onChange={(e) => {
+                  setSelectedNode(e.target.value);
+                  setLinkPrediction(null);
+                }}
+              >
+                {criticalNodes.map((node) => (
+                  <option key={node.id} value={node.id}>
+                    Source: {node.id}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={targetNode}
+                onChange={(e) => {
+                  setTargetNode(e.target.value);
+                  setLinkPrediction(null);
+                }}
+              >
+                <option value="">Select target node</option>
+                {criticalNodes
+                  .filter((node) => node.id !== selectedNode)
+                  .map((node) => (
+                    <option key={node.id} value={node.id}>
+                      Target: {node.id}
+                    </option>
+                  ))}
+              </select>
+
+              <button
+                onClick={runLinkPrediction}
+                disabled={!selectedNode || !targetNode || predicting}
+              >
+                {predicting ? "Predicting..." : "Predict Link"}
+              </button>
+            </div>
+
+            {linkPrediction && (
+              <div className="risk-info-box">
+                <h3>
+                  {linkPrediction.source_id} → {linkPrediction.target_id}
+                </h3>
+
+                <h2>
+                  {(linkPrediction.predicted_link_probability * 100).toFixed(2)}%
+                </h2>
+
+                <p>Predicted directed-link probability</p>
+                <p>Model: {linkPrediction.model}</p>
+                <p>{linkPrediction.interpretation}</p>
+              </div>
+            )}
+
+            <p className="demo-notice">
+              This is an experimental GraphSAGE link-prediction
+              score based on the AnonNet dataset. It is not a
+              disruption probability or a real-world risk score.
+            </p>
+          </div>
+
 
           {nodeDetails && (
             <div className="simulation-results">

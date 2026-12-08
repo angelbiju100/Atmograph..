@@ -1,11 +1,10 @@
 import NodeInvestigation from "../components/NodeInvestigation";
 import VisualNetworkExplorer from "../components/VisualNetworkExplorer";
-import { initialNodes, initialEdges } from "../data/mockGraph";
-import { getDownstreamNodeIds } from "../components/NetworkGraph";
 import { useState, useEffect } from "react";
 import {
   getNetworkSummary,
   getTopNodes,
+  getNodeNeighbors,
 } from "../services/networkApi";
 import {
   AlertTriangle,
@@ -22,6 +21,10 @@ function RiskMonitoring() {
   const [selectedEntity, setSelectedEntity] = useState(null);
   const [networkSummary, setNetworkSummary] = useState(null);
   const [criticalNodes, setCriticalNodes] = useState([]);
+const [monitoredNodes, setMonitoredNodes] = useState([]);
+const [nodeNeighbors, setNodeNeighbors] = useState(null);
+const [neighborsLoading, setNeighborsLoading] = useState(false);
+const [neighborsError, setNeighborsError] = useState("");
   const [networkLoading, setNetworkLoading] = useState(true);
   const [networkError, setNetworkError] = useState("");
 
@@ -32,12 +35,13 @@ function RiskMonitoring() {
         setNetworkError("");
 
         const [summary, topNodes] = await Promise.all([
-          getNetworkSummary(),
-          getTopNodes("betweenness", 5),
-        ]);
+  getNetworkSummary(),
+  getTopNodes("betweenness", 50),
+]);
 
-        setNetworkSummary(summary);
-        setCriticalNodes(topNodes.nodes);
+setNetworkSummary(summary);
+setMonitoredNodes(topNodes.nodes || []);
+setCriticalNodes((topNodes.nodes || []).slice(0, 5));
       } catch (error) {
         console.error("Network API error:", error);
         setNetworkError(
@@ -51,115 +55,63 @@ function RiskMonitoring() {
     fetchNetworkData();
   }, []);
 
-  const riskEntities = [
-    {
-      id: 1,
-      name: "Rotterdam Port",
-      type: "Port",
-      location: "Netherlands",
-      score: 92,
-      risk: "High",
-      disruption: "Port Congestion",
-    },
-    {
-      id: 2,
-      name: "European Supplier",
-      type: "Supplier",
-      location: "Germany",
-      score: 65,
-      risk: "Medium",
-      disruption: "Shipping Delays",
-    },
-    {
-      id: 3,
-      name: "Electronics Factory",
-      type: "Manufacturer",
-      location: "Germany",
-      score: 85,
-      risk: "High",
-      disruption: "Component Shortage",
-    },
-    {
-      id: 4,
-      name: "Component Supplier",
-      type: "Supplier",
-      location: "China",
-      score: 25,
-      risk: "Low",
-      disruption: "No Active Disruption",
-    },
-    {
-      id: 5,
-      name: "North American Factory",
-      type: "Manufacturer",
-      location: "USA",
-      score: 58,
-      risk: "Medium",
-      disruption: "Transport Delays",
-    },
-    {
-      id: 6,
-      name: "Hamburg Port",
-      type: "Port",
-      location: "Germany",
-      score: 88,
-      risk: "High",
-      disruption: "Weather Disruption",
-    },
-  ];
-  const highRiskCount = riskEntities.filter(
-  (entity) => entity.risk === "High"
-).length;
+  
+const totalMonitored = monitoredNodes.length;
 
-const mediumRiskCount = riskEntities.filter(
-  (entity) => entity.risk === "Medium"
-).length;
+const locations = [
+  ...new Set(monitoredNodes.map((node) => node.location).filter(Boolean)),
+].sort();
 
-const lowRiskCount = riskEntities.filter(
-  (entity) => entity.risk === "Low"
-).length;
+const filteredEntities = monitoredNodes.filter((node) => {
+  const search = searchTerm.trim().toLowerCase();
 
-const totalMonitored = riskEntities.length;
-  const selectedGraphNode = selectedEntity
-  ? initialNodes.find((node) => node.data.label === selectedEntity.name)
-  : null;
+  const matchesSearch =
+    node.id?.toLowerCase().includes(search) ||
+    node.location?.toLowerCase().includes(search) ||
+    node.products?.toLowerCase().includes(search);
 
-const downstreamNodeIds = selectedGraphNode
-  ? getDownstreamNodeIds(selectedGraphNode.id, initialEdges)
-  : [];
+  const matchesLocation =
+    riskFilter === "All" || node.location === riskFilter;
 
-const downstreamNodes = initialNodes.filter((node) =>
-  downstreamNodeIds.includes(node.id)
+  return matchesSearch && matchesLocation;
+});
+
+const sortedEntities = [...filteredEntities].sort(
+  (a, b) => Number(b.betweenness || 0) - Number(a.betweenness || 0)
 );
 
-const downstreamCountries = [
-  ...new Set(downstreamNodes.map((node) => node.data.country)),
-];
-
-  const filteredEntities = riskEntities.filter((entity) => {
-    const search = searchTerm.trim().toLowerCase();
-
-const matchesSearch =
-  entity.name.toLowerCase().includes(search) ||
-  entity.location.toLowerCase().includes(search) ||
-  entity.type.toLowerCase().includes(search) ||
-  entity.risk.toLowerCase().includes(search) ||
-  `${entity.risk} risk`.toLowerCase().includes(search) ||
-  entity.disruption.toLowerCase().includes(search);
-    const matchesRisk =
-      riskFilter === "All" || entity.risk?.trim().toLowerCase() === riskFilter.trim().toLowerCase();
-
-    return matchesSearch && matchesRisk;
-  });
-
-  const sortedEntities = [...filteredEntities].sort(
-  (a, b) => b.score - a.score
-);
 const filteredCount = filteredEntities.length;
 
-const filteredPercentage = Math.round(
-  (filteredCount / riskEntities.length) * 100
-);
+const filteredPercentage =
+  totalMonitored > 0
+    ? Math.round((filteredCount / totalMonitored) * 100)
+    : 0;
+
+useEffect(() => {
+  if (!selectedEntity) {
+    setNodeNeighbors(null);
+    return;
+  }
+
+  const fetchNeighbors = async () => {
+    try {
+      setNeighborsLoading(true);
+      setNeighborsError("");
+
+      const data = await getNodeNeighbors(selectedEntity.id);
+      setNodeNeighbors(data);
+    } catch (error) {
+      console.error("Node neighbors error:", error);
+      setNeighborsError("Unable to load this node's network connections.");
+      setNodeNeighbors(null);
+    } finally {
+      setNeighborsLoading(false);
+    }
+  };
+
+  fetchNeighbors();
+}, [selectedEntity]);
+
 
   return (
     <div className="risk-monitoring-page">
@@ -175,43 +127,6 @@ const filteredPercentage = Math.round(
       </div>
 
       <div className="risk-overview-grid">
-
-  <div className="risk-overview-card high">
-    <div className="risk-card-top">
-      <span>High Risk</span>
-      <ShieldAlert size={20} />
-    </div>
-    <h2>{highRiskCount}</h2>
-    <p>Entities requiring immediate attention</p>
-  </div>
-
-  <div className="risk-overview-card medium">
-    <div className="risk-card-top">
-      <span>Medium Risk</span>
-      <AlertTriangle size={20} />
-    </div>
-    <h2>{mediumRiskCount}</h2>
-    <p>Entities requiring close monitoring</p>
-  </div>
-
-  <div className="risk-overview-card low">
-    <div className="risk-card-top">
-      <span>Low Risk</span>
-      <Activity size={20} />
-    </div>
-    <h2>{lowRiskCount}</h2>
-    <p>Entities operating with lower risk</p>
-  </div>
-
-  <div className="risk-overview-card total">
-    <div className="risk-card-top">
-      <span>Total Monitored</span>
-      <TrendingUp size={20} />
-    </div>
-    <h2>{totalMonitored}</h2>
-    <p>Entities currently being monitored</p>
-  </div>
-
 </div>
 <div className="risk-table-section">
   <div className="risk-table-heading">
@@ -228,15 +143,53 @@ const filteredPercentage = Math.round(
     <p>{networkError}</p>
   ) : networkSummary ? (
     <>
-      <div className="risk-overview-grid">
-        <div className="risk-overview-card total">
-          <div className="risk-card-top">
-            <span>Network Nodes</span>
-            <Activity size={20} />
-          </div>
-          <h2>{networkSummary.total_nodes.toLocaleString()}</h2>
-          <p>Anonymised network entities</p>
-        </div>
+     
+<div className="risk-overview-grid">
+
+  <div className="risk-overview-card total">
+    <div className="risk-card-top">
+      <span>Monitored Nodes</span>
+      <Activity size={20} />
+    </div>
+    <h2>{totalMonitored}</h2>
+    <p>Top 50 nodes ranked by betweenness</p>
+  </div>
+
+  <div className="risk-overview-card total">
+    <div className="risk-card-top">
+      <span>Locations Represented</span>
+      <TrendingUp size={20} />
+    </div>
+    <h2>{locations.length}</h2>
+    <p>Distinct locations in the shortlist</p>
+  </div>
+
+  <div className="risk-overview-card medium">
+    <div className="risk-card-top">
+      <span>Highest Betweenness</span>
+      <Activity size={20} />
+    </div>
+    <h2>
+      {criticalNodes.length
+        ? Number(criticalNodes[0].betweenness).toFixed(4)
+        : "—"}
+    </h2>
+    <p>Top-ranked node's centrality</p>
+  </div>
+
+  <div className="risk-overview-card total">
+    <div className="risk-card-top">
+      <span>Highest Node Degree</span>
+      <TrendingUp size={20} />
+    </div>
+    <h2>
+      {criticalNodes.length
+        ? criticalNodes[0].total_degree
+        : "—"}
+    </h2>
+    <p>Total incoming and outgoing connections</p>
+  </div>
+
 
         <div className="risk-overview-card total">
           <div className="risk-card-top">
@@ -271,26 +224,43 @@ const filteredPercentage = Math.round(
 
       <div className="risk-table-wrapper">
         <table className="risk-table">
-          <thead>
-            <tr>
-              <th>Node ID</th>
-              <th>Location</th>
-              <th>In-degree</th>
-              <th>Out-degree</th>
-              <th>Betweenness</th>
-            </tr>
-          </thead>
-          <tbody>
-            {criticalNodes.map((node) => (
-              <tr key={node.id}>
-                <td className="entity-name">{node.id}</td>
-                <td>{node.location || "Unknown"}</td>
-                <td>{node.in_degree}</td>
-                <td>{node.out_degree}</td>
-                <td>{Number(node.betweenness).toFixed(6)}</td>
-              </tr>
-            ))}
-          </tbody>
+         <thead>
+  <tr>
+    <th>Node ID</th>
+    <th>Location</th>
+    <th>In-degree</th>
+    <th>Out-degree</th>
+    <th>Total Degree</th>
+    <th>Betweenness</th>
+    <th>PageRank</th>
+  </tr>
+</thead>
+
+
+<tbody>
+  {sortedEntities.length > 0 ? (
+    sortedEntities.map((entity) => (
+      <tr
+        key={entity.id}
+        className="clickable-risk-row"
+        onClick={() => setSelectedEntity(entity)}
+      >
+        <td className="entity-name">{entity.id}</td>
+        <td>Network Node</td>
+        <td>{entity.location || "Unknown"}</td>
+        <td>{Number(entity.betweenness || 0).toFixed(6)}</td>
+        <td>{entity.total_degree ?? "N/A"}</td>
+        <td>{Number(entity.pagerank || 0).toFixed(6)}</td>
+      </tr>
+    ))
+  ) : (
+    <tr>
+      <td colSpan="6" className="empty-risk">
+        No matching nodes found.
+      </td>
+    </tr>
+  )}
+</tbody>
         </table>
       </div>
 
@@ -311,16 +281,16 @@ const filteredPercentage = Math.round(
 
   <div className="risk-table-heading">
     <div>
-      <h2>Risk Assessment</h2>
-      <p>Identify and investigate vulnerable supply-chain entities.</p>
+      <h2>Structurally Critical Nodes</h2>
+<p>Explore the most structurally important nodes in the supply-chain network.</p>
     </div>
-    <span className="live-tag">RISK REGISTER</span>
+    <span className="live-tag">LIVE NETWORK DATA</span>
   </div>
   <div className="risk-filter-summary">
   <div>
     <strong>{filteredCount}</strong>
     <span>
-      {riskFilter === "All" ? "Total matching entities" : `${riskFilter} risk entities`}
+      {riskFilter === "All" ? "Total matching entities" : `${riskFilter} location nodes`}
     </span>
   </div>
 
@@ -340,35 +310,37 @@ const filteredPercentage = Math.round(
       <Search size={18} />
       <input
         type="text"
-        placeholder="Search entity or location..."
+        placeholder="Search node ID, location or product..."
         value={searchTerm}
         onChange={(e) => setSearchTerm(e.target.value)}
       />
     </div>
 
     <select
-      value={riskFilter}
-      onChange={(e) => setRiskFilter(e.target.value)}
-    >
-      <option value="All">All Risks</option>
-      <option value="High">High Risk</option>
-      <option value="Medium">Medium Risk</option>
-      <option value="Low">Low Risk</option>
-    </select>
+  value={riskFilter}
+  onChange={(e) => setRiskFilter(e.target.value)}
+>
+  <option value="All">All Locations</option>
+  {locations.map((location) => (
+    <option key={location} value={location}>
+      {location}
+    </option>
+  ))}
+</select>
   </div>
 
   <div className="risk-table-wrapper">
     <table className="risk-table">
-      <thead>
-        <tr>
-          <th>Entity</th>
-          <th>Type</th>
-          <th>Location</th>
-          <th>Risk Score</th>
-          <th>Risk Level</th>
-          <th>Disruption</th>
-        </tr>
-      </thead>
+     <thead>
+  <tr>
+    <th>Node ID</th>
+    <th>Node Type</th>
+    <th>Location</th>
+    <th>Betweenness</th>
+    <th>Total Degree</th>
+    <th>PageRank</th>
+  </tr>
+</thead>
 
      
 <tbody>
@@ -386,21 +358,11 @@ const filteredPercentage = Math.round(
         <td>{entity.location}</td>
 
         <td>
-          <div className="risk-score-cell">
-            <strong>{entity.score}/100</strong>
-            <div className="risk-score-track">
-      <div
-        className={`risk-score-fill ${entity.risk.toLowerCase()}`}
-        style={{ width: `${entity.score}%` }}
-              ></div>
-            </div>
-          </div>
+          {Number(entity.betweenness || 0).toFixed(6)}
         </td>
 
         <td>
-          <span className={`risk-badge ${entity.risk.toLowerCase()}`}>
-            {entity.risk}
-          </span>
+          {entity.total_degree ?? "N/A"}
         </td>
 
         <td>{entity.disruption}</td>
@@ -419,7 +381,7 @@ const filteredPercentage = Math.round(
   </div>
 
   <div className="risk-table-footer">
-    Showing {filteredEntities.length} of {riskEntities.length} entities
+    Showing {filteredEntities.length} of {totalMonitored} entities
   </div>
 
 {selectedEntity && (
@@ -427,9 +389,9 @@ const filteredPercentage = Math.round(
 
     <div className="risk-details-header">
       <div>
-        <p className="eyebrow">ENTITY / RISK INVESTIGATION</p>
-        <h2>{selectedEntity.name}</h2>
-        <p>{selectedEntity.type} · {selectedEntity.location}</p>
+        <p className="eyebrow">NODE / STRUCTURAL INVESTIGATION</p>
+        <h2>{selectedEntity.id}</h2>
+        <p>Location: {selectedEntity.location || "Unknown"}</p>
       </div>
 
       <button
@@ -442,35 +404,39 @@ const filteredPercentage = Math.round(
 
     <div className="risk-details-content">
 
-      <div className="risk-score-box">
-        <span>Risk Score</span>
-        <h2>{selectedEntity.score}<small>/100</small></h2>
-        <span className={`risk-badge ${selectedEntity.risk.toLowerCase()}`}>
-          {selectedEntity.risk} Risk
-        </span>
-      </div>
+        <div className="risk-score-box">
+  <span>Network Metrics</span>
+
+  <h3>In-degree: {selectedEntity.in_degree}</h3>
+  <h3>Out-degree: {selectedEntity.out_degree}</h3>
+  <h3>Total degree: {selectedEntity.total_degree}</h3>
+
+  <h3>
+    Betweenness: {Number(selectedEntity.betweenness || 0).toFixed(6)}
+  </h3>
+
+  <h3>
+    PageRank: {Number(selectedEntity.pagerank || 0).toFixed(6)}
+  </h3>
+</div>
+
+     <div className="risk-info-box">
+  <span>Associated Products</span>
+  <h3>
+    {selectedEntity.products || "No product information available"}
+  </h3>
+  <p>Product information associated with this network node.</p>
+</div>
 
       <div className="risk-info-box">
-        <span>Reported Disruption</span>
-        <h3>{selectedEntity.disruption}</h3>
-        <p>
-          This entity has been flagged for supply-chain risk monitoring.
-        </p>
-      </div>
-
-      <div className="risk-info-box">
-        <span>Recommended Mitigation</span>
-        <h3>
-          {selectedEntity.risk === "High"
-            ? "Activate alternative suppliers"
-            : selectedEntity.risk === "Medium"
-            ? "Monitor supplier performance"
-            : "Continue routine monitoring"}
-        </h3>
-        <p>
-          Suggested action based on the current demo risk classification.
-        </p>
-      </div>
+  <span>Structural Importance</span>
+  <h3>Network centrality</h3>
+  <p>
+    Betweenness and degree metrics describe this node's structural
+    position in the supply-chain network. They do not represent
+    confirmed disruptions or predicted losses.
+  </p>
+</div>
 
     </div>
 
@@ -478,54 +444,65 @@ const filteredPercentage = Math.round(
   <div className="downstream-impact-heading">
     <div>
       <span>NETWORK INTELLIGENCE</span>
-      <h3>Downstream Impact Analysis</h3>
-      <p>Connected entities potentially affected by this disruption.</p>
+      <h3>Network Connections</h3>
+      <p>  Incoming and outgoing connections associated with this node.
+  Connections do not imply an active disruption.</p>
     </div>
-
-    <span className="impact-count-badge">
-      {downstreamNodes.length} affected
-    </span>
-  </div>
-
-  {selectedGraphNode ? (
-    downstreamNodes.length > 0 ? (
-      <>
-        <div className="downstream-impact-summary">
-          <div>
-            <strong>{downstreamNodes.length}</strong>
-            <span>Affected entities</span>
-          </div>
-          <div>
-            <strong>{downstreamCountries.length}</strong>
-            <span>Countries</span>
-          </div>
-        </div>
-
-        <div className="downstream-entity-list">
-          {downstreamNodes.map((node) => (
-            <div className="downstream-entity" key={node.id}>
-              <div>
-                <strong>{node.data.label}</strong>
-                <span>{node.data.type} · {node.data.country}</span>
-              </div>
-
-              <span className={`risk-badge ${node.data.risk.toLowerCase()}`}>
-                {node.data.risk}
-              </span>
-            </div>
-          ))}
-        </div>
-      </>
-    ) : (
-      <p>No downstream entities are connected to this node.</p>
-    )
-  ) : (
-    <p>This entity is not yet included in the current supply network graph.</p>
-  )}
+</div>
+    <div className="impact-count-badge">
+  {nodeNeighbors
+    ? `${nodeNeighbors.incoming_count + nodeNeighbors.outgoing_count} connections`
+    : "Connections"}
 </div>
 
+{neighborsLoading ? (
+  <p>Loading network connections...</p>
+) : neighborsError ? (
+  <p>{neighborsError}</p>
+) : nodeNeighbors ? (
+  <>
+    <div className="downstream-impact-summary">
+      <div>
+        <strong>{nodeNeighbors.incoming_count}</strong>
+        <span>Incoming connections</span>
+      </div>
+      <div>
+        <strong>{nodeNeighbors.outgoing_count}</strong>
+        <span>Outgoing connections</span>
+      </div>
+    </div>
 
-  </div>
+    <h4>Incoming Connections</h4>
+    <div className="downstream-entity-list">
+      {nodeNeighbors.incoming_neighbors.slice(0, 10).map((node) => (
+        <div className="downstream-entity" key={node.id}>
+          <div>
+            <strong>{node.id}</strong>
+            <span>{node.location || "Unknown location"}</span>
+            {node.products && <span>{node.products}</span>}
+          </div>
+        </div>
+      ))}
+    </div>
+
+    <h4>Outgoing Connections</h4>
+    <div className="downstream-entity-list">
+      {nodeNeighbors.outgoing_neighbors.slice(0, 10).map((node) => (
+        <div className="downstream-entity" key={node.id}>
+          <div>
+            <strong>{node.id}</strong>
+            <span>{node.location || "Unknown location"}</span>
+            {node.products && <span>{node.products}</span>}
+          </div>
+        </div>
+      ))}
+    </div>
+  </>
+) : (
+  <p>Select a node to view its network connections.</p>
+)}
+</div>
+ </div>
 )}
 
 

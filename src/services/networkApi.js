@@ -52,3 +52,16 @@ export const checkBackendHealth = async () => {
   const response = await API.get("/health");
   return response.data;
 };
+
+
+
+export const predictLink = async (sourceId, targetId) => {
+  const response = await API.get("/api/predictions/link", {
+    params: {
+      source_id: sourceId,
+      target_id: targetId,
+    },
+  });
+
+  return response.data;
+};
